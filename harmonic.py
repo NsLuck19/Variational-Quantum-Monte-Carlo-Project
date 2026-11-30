@@ -3,22 +3,38 @@
 import numpy as np
 from numerics import second_derivative_second_order
 from numerics import second_derivative_fourth_order
+from numerics import metropolis_step
 import matplotlib.pyplot as plt
-from pathlib import Path
 
 
-def wavefunction(x):
-    return np.exp(-0.5 *x**2)
+def wavefunction(x, n=0):
+    return hermite(x,n) * np.exp(-0.5 *x**2)
 
 def exact_second_derivative(x):
-    return (x**2 - 1) * np.exp(-0.5* x**2)
+    """ Returns exact second derivative for the ground state
+                wavefunction at point x """
+    return (x**2 - 1) * np.exp(-0.5* x**2)   
 
-def local_energy(x, h):
+def local_energy(psi, x, h, n= 0):
+    derivative= second_derivative_fourth_order(psi, x, h, n= n)
+    return -0.5 * derivative / psi(x, n) + 0.5 * x**2
 
+def hermite(x, n):
+    if n == 0:
+        return 1
 
+    else:
+        previous = 1
+        current = 2 * x
 
-def main():
-##
+        for i in range(1,n):
+            following = 2 * x * current - 2 * i * previous
+            previous, current = current, following
+
+    return current
+
+def investigate_finite_differences():
+#Investigating what order approximation to use for finite-difference method to find second derivative numerically
     step_sizes = np.logspace(-1, -10, 100) # Produces 100 values between 10^-1 and 10^-10
     positions = [0.0, 0.5, 1.0, 2.0]
 
@@ -52,26 +68,174 @@ def main():
 
 
     plt.tight_layout()
-    plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/finite_difference_comparison(Oscillator_Wavefunction_GroundState).png"
-                ,bbox_inches="tight")
+    #plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/finite_difference_comparison(Oscillator_Wavefunction_GroundState).png"
+    # ,bbox_inches="tight")
     plt.show()
-#
-
-    positions = [0.0, 0.5, 1.0, 2.0]
-    step_sizes = [0.1, 0.05, 0.025]
-
-    errors = []
-    for step_size in step_sizes:
-        error = abs(second_derivative_fourth_order(wavefunction, 0, step_size ) - exact_second_derivative(0))
-        errors.append(error)
-
-    print(errors)
-    print(errors[0] / errors[1])
-    print(errors[1] / errors[2])
 
 
+   # Remember: Second-Order CDS error order = O(h^2), Fourth-Order CDS error oreder = O(h^4)
 
 
+def investigate_ground_state_sampling():
+# Investigating use of metropolis algorithm for part 2.1 as a sampling method, using ground state"
+    rng = np.random.default_rng(42)
+    samples = []
+    x= 0
+    n_steps= 10000
+    accepted_count = 0
+
+    for _ in range(n_steps):
+        x, accepted = metropolis_step(wavefunction, x, 1, rng) 
+        samples.append(x)
+
+        if accepted:
+            accepted_count += 1
+
+    print("Acceptance fraction: ", accepted_count / n_steps)
+
+    plt.figure()
+    plt.hist(samples, bins= 30, density= True, alpha= 0.5, label = "Metropolis Samples")
+
+    x_plot = np.linspace(-3, 3, 400)
+    plt.plot(x_plot, np.exp(-x_plot**2) / np.sqrt(np.pi), label= "Exact Density")
+
+    plt.xlabel("Position x")
+    plt.ylabel("Probability Density")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/ground_state_sampling_validation.png")
+                
+    plt.show()
+##################################################################################################
+    # plt.figure()
+    # plt.plot(samples, linewidth= 0.8)
+    # plt.xlabel("Iteration")
+    # plt.ylabel("Position x")
+    # plt.title("Ground state Metropolis Trace")
+    # plt.show()
+
+    # print("Sample Mean: ", np.mean(samples))
+    # print("Sample Variance: ", np.var(samples))
+################################4##################################################################
+
+def investigate_ground_state_equilibration():
+# Investigating how long it takes for sampling to equilibrate / Become independent from initial starting position
+    starting_positions = [-5, 0, 5]
+
+    plt.figure()
+
+    for run, x_start in enumerate(starting_positions):
+        rng = np.random.default_rng(42 + run)
+        x = x_start
+        samples = []
+
+        for _ in range(10100):
+            x, accepted = metropolis_step(wavefunction, x, 1.0, rng)
+            samples.append(x)
+
+        retained_samples= np.asarray(samples[100:])
+        local_energies= local_energy(wavefunction, retained_samples, 0.01)
+        print("Estimated energy: ", np.mean(local_energies))
+
+        print(x_start, np.mean(retained_samples), np.var(retained_samples)) 
+
+        plt.plot(samples[:200], label= f"Starting x = {x_start}")
+
+    plt.xlabel("Iteration")
+    plt.ylabel("Position x")
+    plt.title("Metropolis equilibration from different starting positions")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/ground_state_metropolis_equilibration.png")
+    plt.show()
+######################################################################
+
+    
+def investigate_first_excited_state():
+    n = 1  # First excited state
+    
+    rng = np.random.default_rng(42)
+    samples = []
+    x= 1.0
+    n_steps= 10100
+
+    for _ in range(n_steps):
+        x, accepted = metropolis_step(wavefunction, x, 3, rng, n) 
+        samples.append(x)
+
+    retained_samples =np.asarray(samples[100:])
+
+    print("Mean: ", np.mean(retained_samples))
+    print("Variance: ", np.var(retained_samples))
+    print("Energy: ", np.mean(local_energy(wavefunction,retained_samples, 0.01, n)))
+    print("Variance:", np.var(retained_samples))
+    print("Positive fraction: ", np.mean(retained_samples > 0))
+
+    plt.figure()
+    plt.hist(retained_samples, bins= 40, density= True, alpha= 0.5, label = "Metropolis Samples")
+
+    x_plot = np.linspace(-4, 4, 500)
+    rho_exact= 2 * x_plot**2 * np.exp(-x_plot**2) / np.sqrt(np.pi)  # Exact Probability density for first excited state of wavefunction
+
+    plt.plot(x_plot, rho_exact, label= "Exact Density")
+    plt.xlabel("Position x")
+    plt.ylabel("Probability Density")
+    plt.title("First excited-state sampling")
+    plt.legend()
+    plt.tight_layout()
+    # plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/first_excited_state_width3.png")   # png with "TrialWidth" was a test, proposal width = 1.0 case
+    plt.show()
+
+def investigate_proposal_widths():
+    n = 1
+    n_steps= 10100
+    n_burn= 100
+
+    for width in [1.0, 2.0, 3.0]:
+
+        width_mean_errors = 0
+        width_var_errors = 0
+
+        for seed in [42, 43, 44]:
+            rng = np.random.default_rng(seed)
+            x = 1.0
+            samples= []
+            accepted_count= 0
+
+            for _ in range(n_steps):
+                x, accepted = metropolis_step(wavefunction, x, width, rng, n= n)
+                samples.append(x)
+                accepted_count += int(accepted)
+
+
+            retained= np.asarray(samples[n_burn:])
+
+            mean = np.mean(retained)
+            variance = np.var(retained)
+
+            mean_error = abs(mean - 0)
+            var_error = abs(variance - 1.5)
+
+            width_mean_errors += mean
+            width_var_errors += var_error
+
+            print(f"\nWidth: {width}")
+            print("Acceptance Fraction: ", accepted_count/n_steps)
+            print("Mean: ", mean)
+            print("Mean error: ", mean_error)  # 0 = Exact mean for firt excited state
+            print("Variance: " , var_error)
+            print("Variance error: ", abs(variance - 1.5))     # 1.5 = Exact variance for first excited state
+            print("Positive Fraction: " , np.mean(retained > 0))
+
+        print(f"\n{width} Average absolute error in mean: ", width_mean_errors / 3)
+        print(f"{width} Average absolute error in variance: ", width_var_errors / 3)
+
+def main():
+    #investigate_finite_differences()
+    #investigate_ground_state_sampling()
+    #investigate_ground_state_equilibration()
+    investigate_first_excited_state()
+    #investigate_proposal_widths()
+    
 if __name__ == "__main__":
-
     main()
