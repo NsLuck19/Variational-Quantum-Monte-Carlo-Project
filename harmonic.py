@@ -76,7 +76,7 @@ def investigate_finite_differences():
    # Remember: Second-Order CDS error order = O(h^2), Fourth-Order CDS error oreder = O(h^4)
 
 
-def investigate_ground_state_sampling():
+def investigate_Metropolis_sampling():
 # Investigating use of metropolis algorithm for part 2.1 as a sampling method, using ground state"
     rng = np.random.default_rng(42)
     samples = []
@@ -118,7 +118,7 @@ def investigate_ground_state_sampling():
     # print("Sample Variance: ", np.var(samples))
 ################################4##################################################################
 
-def investigate_ground_state_equilibration():
+def investigate_Metropolis_Sampling_equilibration():
 # Investigating how long it takes for sampling to equilibrate / Become independent from initial starting position
     starting_positions = [-5, 0, 5]
 
@@ -150,6 +150,83 @@ def investigate_ground_state_equilibration():
     plt.show()
 ######################################################################
 
+
+def investigate_proposal_widths(n, n_seeds):
+    n_steps= 10100
+    n_burn= 100
+    widths = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    seeds = np.arange(42, 42 + n_seeds)
+
+    exact_mean = 0
+    exact_variance = n + 0.5   # Variance formula = Energy eigenvalues formula for our Oscillator wavefunciton,
+
+    mean_errors= []
+    variance_errors= []
+    means_sems= []
+    variance_sems= []
+
+
+    for width in widths:
+
+        seed_mean_errors = []
+        seed_var_errors = []
+
+        for seed in seeds:
+            rng = np.random.default_rng(seed)
+            x = 1.0
+            samples= []
+            accepted_count= 0
+
+            for _ in range(n_steps):
+                x, accepted = metropolis_step(wavefunction, x, width, rng, n= n)
+                samples.append(x)
+                accepted_count += int(accepted)
+
+            retained= np.asarray(samples[n_burn:])
+
+            mean = np.mean(retained)
+            variance = np.var(retained)
+
+            mean_error = abs(mean - exact_mean)  
+            var_error = abs(variance - exact_variance)
+
+            seed_mean_errors.append(mean_error)
+            seed_var_errors.append(var_error)
+
+            # print(f"\nWidth: {width}")
+            # print("Acceptance Fraction: ", accepted_count/n_steps)
+            # print("Mean: ", mean)
+            # print("Mean error: ", mean_error)  # 0 = Exact mean for firt excited state
+            # print("Variance: " , var_error)
+            # print("Variance error: ", abs(variance - 1.5))     # 1.5 = Exact variance for first excited state
+            # print("Positive Fraction: " , np.mean(retained > 0))
+
+        # Averaging the absolute errors across the seeds
+        mean_errors.append(np.mean(seed_mean_errors))
+        variance_errors.append(np.mean(seed_var_errors))
+
+        # Calculating the standard errors of those averages
+        means_sems.append(np.std(seed_mean_errors, ddof= 1) / np.sqrt(len(seeds)))
+        variance_sems.append(np.std(seed_var_errors, ddof= 1) / np.sqrt(len(seeds)))
+
+        print(f"\nWidth: {width}")
+        print("Mean absolute error: ", mean_errors[-1])
+        print("Its standard error: ", means_sems[-1])
+        print("Variance absolute error: ", variance_errors[-1])
+        print("Its standard error: ", variance_sems[-1])
+
+    plt.figure()
+    plt.errorbar(widths, mean_errors, yerr= means_sems, fmt= "o-", capsize= 4, label= "Mean Absolute Error")
+    plt.errorbar(widths, variance_errors, yerr= variance_sems, fmt= "s-", capsize= 4, label= "Variance Absolute Error")
+    
+    plt.xlabel("Proposed half-width s")
+    plt.ylabel("Average absolute error across seeds")
+    plt.title(f"Wavefunction state {n}: {n_seeds} seeds, +-1 SE")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/proposal_width_comparison_n{n}.png") 
+    plt.show()
+
     
 def investigate_first_excited_state():
     n = 1  # First excited state
@@ -160,7 +237,7 @@ def investigate_first_excited_state():
     n_steps= 10100
 
     for _ in range(n_steps):
-        x, accepted = metropolis_step(wavefunction, x, 3, rng, n) 
+        x, accepted = metropolis_step(wavefunction, x, 4, rng, n) 
         samples.append(x)
 
     retained_samples =np.asarray(samples[100:])
@@ -186,56 +263,16 @@ def investigate_first_excited_state():
     # plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/first_excited_state_width3.png")   # png with "TrialWidth" was a test, proposal width = 1.0 case
     plt.show()
 
-def investigate_proposal_widths():
-    n = 1
-    n_steps= 10100
-    n_burn= 100
 
-    for width in [1.0, 2.0, 3.0]:
-
-        width_mean_errors = 0
-        width_var_errors = 0
-
-        for seed in [42, 43, 44]:
-            rng = np.random.default_rng(seed)
-            x = 1.0
-            samples= []
-            accepted_count= 0
-
-            for _ in range(n_steps):
-                x, accepted = metropolis_step(wavefunction, x, width, rng, n= n)
-                samples.append(x)
-                accepted_count += int(accepted)
-
-
-            retained= np.asarray(samples[n_burn:])
-
-            mean = np.mean(retained)
-            variance = np.var(retained)
-
-            mean_error = abs(mean - 0)
-            var_error = abs(variance - 1.5)
-
-            width_mean_errors += mean
-            width_var_errors += var_error
-
-            print(f"\nWidth: {width}")
-            print("Acceptance Fraction: ", accepted_count/n_steps)
-            print("Mean: ", mean)
-            print("Mean error: ", mean_error)  # 0 = Exact mean for firt excited state
-            print("Variance: " , var_error)
-            print("Variance error: ", abs(variance - 1.5))     # 1.5 = Exact variance for first excited state
-            print("Positive Fraction: " , np.mean(retained > 0))
-
-        print(f"\n{width} Average absolute error in mean: ", width_mean_errors / 3)
-        print(f"{width} Average absolute error in variance: ", width_var_errors / 3)
 
 def main():
     #investigate_finite_differences()
-    #investigate_ground_state_sampling()
-    #investigate_ground_state_equilibration()
+    #investigate_Metropolis_sampling()
+    #investigate_Metropolis_equilibration()
+    #for n in range(5):
+    #investigate_proposal_widths(n, n_seeds= 500)
     investigate_first_excited_state()
-    #investigate_proposal_widths()
+
     
 if __name__ == "__main__":
     main()
