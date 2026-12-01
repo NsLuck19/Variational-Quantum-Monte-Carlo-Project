@@ -5,6 +5,7 @@ from numerics import second_derivative_second_order
 from numerics import second_derivative_fourth_order
 from numerics import metropolis_step
 import matplotlib.pyplot as plt
+from math import factorial
 
 
 def wavefunction(x, n=0):
@@ -74,7 +75,6 @@ def investigate_finite_differences():
 
 
    # Remember: Second-Order CDS error order = O(h^2), Fourth-Order CDS error oreder = O(h^4)
-
 
 def investigate_Metropolis_sampling():
 # Investigating use of metropolis algorithm for part 2.1 as a sampling method, using ground state"
@@ -149,7 +149,6 @@ def investigate_Metropolis_Sampling_equilibration():
     plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/ground_state_metropolis_equilibration.png")
     plt.show()
 ######################################################################
-
 
 def investigate_proposal_widths(n, n_seeds):
     n_steps= 10100
@@ -226,41 +225,50 @@ def investigate_proposal_widths(n, n_seeds):
     plt.tight_layout()
     plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/proposal_width_comparison_n{n}.png") 
     plt.show()
-
+############################################################################################################
+def investigate_energy_expectation_values(n, proposal_width, h= 0.001, seed= 1001):
     
-def investigate_first_excited_state():
-    n = 1  # First excited state
-    
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(seed)
     samples = []
     x= 1.0
     n_steps= 10100
+    n_burn = 100
 
     for _ in range(n_steps):
-        x, accepted = metropolis_step(wavefunction, x, 4, rng, n) 
+        x, accepted = metropolis_step(wavefunction, x, proposal_width, rng, n) 
         samples.append(x)
 
-    retained_samples =np.asarray(samples[100:])
+    retained_samples =np.asarray(samples[n_burn:])
+    local_energies= local_energy(wavefunction, retained_samples, h, n=n)
 
-    print("Mean: ", np.mean(retained_samples))
-    print("Variance: ", np.var(retained_samples))
-    print("Energy: ", np.mean(local_energy(wavefunction,retained_samples, 0.01, n)))
-    print("Variance:", np.var(retained_samples))
-    print("Positive fraction: ", np.mean(retained_samples > 0))
+    estimated_energy= np.mean(local_energies)
+    exact_energy= n + 0.5
 
-    plt.figure()
-    plt.hist(retained_samples, bins= 40, density= True, alpha= 0.5, label = "Metropolis Samples")
+    print(f"\n State n= {n}, proposal half-width= {proposal_width}")
+    print("Mean: ", np.mean(retained_samples), "| Exact: 0")
+    print("Variance: ", np.var(retained_samples), f"| Exact: {n + 0.5}")
+    print("Positive Fraction: ", np.mean(retained_samples > 0))
+    print("Energy: ", estimated_energy, f"| Exact {exact_energy}")
+    print("Absolute Energy Error: ", abs(estimated_energy - exact_energy))
 
-    x_plot = np.linspace(-4, 4, 500)
-    rho_exact= 2 * x_plot**2 * np.exp(-x_plot**2) / np.sqrt(np.pi)  # Exact Probability density for first excited state of wavefunction
+    # The generalised probability density state, used to calculate it for the nth energy state
+    x_plot= np.linspace(-6, 6, 1000)
+    normalisation= np.sqrt(np.pi) * 2**n * factorial(n)
+    rho_exact= abs(wavefunction(x_plot, n))**2 / normalisation
 
-    plt.plot(x_plot, rho_exact, label= "Exact Density")
-    plt.xlabel("Position x")
-    plt.ylabel("Probability Density")
-    plt.title("First excited-state sampling")
-    plt.legend()
-    plt.tight_layout()
-    # plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/first_excited_state_width3.png")   # png with "TrialWidth" was a test, proposal width = 1.0 case
+    fig,ax = plt.subplots()
+
+    ax.hist(retained_samples, bins= 50, density= True, alpha= 0.5, label= "Metropolis Samples")
+    ax.plot(x_plot, rho_exact, label= "Exact Density")
+
+    ax.set_xlabel("Position x")
+    ax.set_ylabel("Probability density")
+    ax.set_title(f"Oscillator state n = {n}, proposal half-width= {proposal_width}")
+
+    ax.legend()
+    fig.tight_layout()
+
+    #plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/EnergyState_n{n}_Sampling.png")   # png with "TrialWidth" was a test, proposal width = 1.0 case
     plt.show()
 
 
@@ -271,7 +279,11 @@ def main():
     #investigate_Metropolis_equilibration()
     #for n in range(5):
     #investigate_proposal_widths(n, n_seeds= 500)
-    investigate_first_excited_state()
+    proposal_widths= [2, 3, 4, 5, 5]  # Chosen based on proposal widths that minimise mean and variation error
+
+    for n, width in enumerate(proposal_widths):
+        investigate_energy_expectation_values(n, width)
+
 
     
 if __name__ == "__main__":
