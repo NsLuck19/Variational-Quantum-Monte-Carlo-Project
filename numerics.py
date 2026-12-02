@@ -16,6 +16,7 @@ def second_derivative_fourth_order(function, x, h, n= 0):
 
 
 def metropolis_step(wavefunction, x, proposal_width, rng, n= 0):
+    """ Samples a singular step using the metropolis algorithm"""
 
     proposal_step = rng.uniform(-proposal_width, proposal_width)
     x_new = x + proposal_step
@@ -26,5 +27,25 @@ def metropolis_step(wavefunction, x, proposal_width, rng, n= 0):
         return (x_new, True)
 
     return (x, False)
+
+
+def laplacian_3d(function, position, h, theta):
+
+    laplacian= 0.0
+
+    for axis in range(3):
+        shift= np.zeros(3)
+        shift[axis]= h
+
+        # My previous second derivative functions only handle scalar shifts, so I can't just call the previous function
+        axis_derivative=(-function(position + 2*shift, theta) + 16*function(position + shift, theta) - 30*function(position, theta) 
+                        + 16*function(position - shift, theta) - function(position - 2*shift, theta)) / (12*h**2)
+        
+        laplacian += axis_derivative
+
+    return laplacian
+
+
+
 
 
