@@ -45,6 +45,20 @@ def laplacian_3d(function, position, h, theta):
 
     return laplacian
 
+def metropolis_step_3d(wavefunction, position, proposal_width, rng, theta):
+
+    displacement= rng.uniform(-proposal_width, proposal_width, size= 3)
+    position_new= position + displacement
+
+    ratio=(abs(wavefunction(position_new,theta))**2) / (abs(wavefunction(position, theta))**2)
+
+    if rng.random() < ratio:
+        return (position_new, True)
+
+    return (position, False)
+
+
+
 
 
 
