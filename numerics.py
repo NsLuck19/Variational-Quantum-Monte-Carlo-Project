@@ -58,6 +58,26 @@ def metropolis_step_3d(wavefunction, position, proposal_width, rng, theta):
     return (position, False)
 
 
+def laplacian_molecule(function, electron_positions, h, theta, separation):
+    laplacian= 0.0
+
+    for electron in range(2):
+        for axis in range(3):
+
+            shift= np.zeros_like(electron_positions,dtype= float)
+            shift[electron, axis]= h
+
+
+            axis_derivative= (-function(electron_positions + 2*shift, theta, separation) + 16*function(electron_positions + shift, theta, separation)
+                               - 30*function(electron_positions, theta, separation) 
+                        + 16*function(electron_positions - shift, theta, separation) - function(electron_positions - 2*shift, theta, separation)) / (12*h**2)
+            laplacian += axis_derivative
+
+    return laplacian
+
+
+
+
 
 
 
