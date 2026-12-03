@@ -23,7 +23,7 @@ def local_energy(psi, x, h, n= 0):
 def hermite(x, n):
     if n == 0:
         return 1
-
+    
     else:
         previous = 1
         current = 2 * x
@@ -137,7 +137,7 @@ def investigate_Metropolis_Sampling_equilibration():
         local_energies= local_energy(wavefunction, retained_samples, 0.01)
         print("Estimated energy: ", np.mean(local_energies))
 
-        print(x_start, np.mean(retained_samples), np.var(retained_samples)) 
+        print(x_start, "Position mean : " ,np.mean(retained_samples),"Position Variance: ", np.var(retained_samples)) 
 
         plt.plot(samples[:200], label= f"Starting x = {x_start}")
 
@@ -146,7 +146,7 @@ def investigate_Metropolis_Sampling_equilibration():
     plt.title("Metropolis equilibration from different starting positions")
     plt.legend()
     plt.tight_layout()
-    plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/ground_state_metropolis_equilibration.png")
+    #plt.savefig("Variational-Quantum-Monte-Carlo-Project/figures/ground_state_metropolis_equilibration.png")
     plt.show()
 ######################################################################
 
@@ -276,13 +276,13 @@ def investigate_energy_expectation_values(n, proposal_width, h= 0.001, seed= 100
 def main():
     #investigate_finite_differences()
     #investigate_Metropolis_sampling()
-    #investigate_Metropolis_equilibration()
+    investigate_Metropolis_Sampling_equilibration()  
     #for n in range(5):
     #investigate_proposal_widths(n, n_seeds= 500)
-    proposal_widths= [2, 3, 4, 5, 5]  # Chosen based on proposal widths that minimise mean and variation error
+    #proposal_widths= [2, 3, 4, 5, 5]  # Chosen based on proposal widths that minimise mean and variation error
 
-    for n, width in enumerate(proposal_widths):
-        investigate_energy_expectation_values(n, width)
+    #for n, width in enumerate(proposal_widths):
+        #investigate_energy_expectation_values(n, width)
 
 
     

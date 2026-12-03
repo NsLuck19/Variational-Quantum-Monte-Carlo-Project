@@ -86,10 +86,11 @@ def investigate_local_energy():
         print(f"Absolute Error: ", abs(numerical_local - exact_local))
 
 
-def investigate_equilibration():  # Checking if 100 burn steps is still a valid choice in 3D
-    theta= 1.0
+def investigate_equilibration(theta= 1.0):  # Checking if 100 burn steps is still a valid choice in 3D
+    """ My investigation to see how the metropolis algorithm equilibriates in 3D, base case: theta= 1.0"""
     proposal_width= 1.0
     n_burn= 100
+    n_sweeps= 100000
 
     starting_positions= [np.array([0.8, 0.0, 0.0]), np.array([1.0, 0.0, 0.0]), np.array([8.0, 0.0, 0.0])]
 
@@ -101,7 +102,7 @@ def investigate_equilibration():  # Checking if 100 burn steps is still a valid 
 
         samples= []
 
-        for _ in range(10500):
+        for _ in range(n_sweeps + n_burn):
             position, accepted= metropolis_step_3d(wavefunction, position, proposal_width, rng, theta)
             samples.append(position.copy())
 
@@ -114,22 +115,23 @@ def investigate_equilibration():  # Checking if 100 burn steps is still a valid 
     plt.axvline(n_burn, color= "black", linestyle= "--", label= "100 steps")
     plt.xlabel("Iteration")
     plt.ylabel("Radius r")
-    plt.title("Hydrogen equilibration at theta= 1")
+    plt.title(f"Hydrogen equilibration at theta= {theta}")
     plt.legend()
     plt.tight_layout()
-    plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/3d_Metropolis_Equilibriation_Check.png")
+    #plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/3d_Metropolis_Equilibriation_Check_theta{theta}.png")
     plt.show()
 
-def investigate_sampling():
+def investigate_sampling(theta= 1.0):
     #This function will be used to test that any sampling follows targeted distributions
-
-    theta= 1.0
-    proposal_width= 1.0
+    """ My investigation to test validity of metropolis sampling by seeing if it follows a targeted distribution """
+ 
     n_samples= 10000
+    ## I got this idea from ChatGPT as I was struggling to debug the code to work for theta =! 1, based on the characteristic length ~1/theta
+    proposal_width= 1.0 / theta   
     n_burn= 100
 
     rng= np.random.default_rng(42)
-    position= np.array([1.0, 0.0, 0.0])
+    position= np.array([1.0 / theta, 0.0, 0.0])
 
     samples= []
     accepted_count= 0
@@ -162,7 +164,7 @@ def investigate_sampling():
     plt.title(f"Hydrogen Sampling: theta= {theta}")
     plt.legend()
     plt.tight_layout()
-    #plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/hydrogen_radial_sampling_theta1.png")
+    #plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/hydrogen_radial_sampling_theta{theta}.png")
     plt.show()
 
    # Remember image is for: Seed= 42, proposal width= 1.0, burn= 100 , (retained) sample count= 10000
@@ -173,7 +175,7 @@ def investigate_sampling():
 
     return samples
 
-def optimise_theta(theta_initial, learning_rate= 0.1, gradient_tolerance= 0.0001, max_iterations= 100, seed= 42):
+def optimise_theta(theta_initial, learning_rate= 0.1, gradient_tolerance= 0.00001, max_iterations= 1000, seed= 42):
     rng= np.random.default_rng(seed)
     theta= theta_initial
     history= []
@@ -216,10 +218,10 @@ def optimise_theta(theta_initial, learning_rate= 0.1, gradient_tolerance= 0.0001
     return theta, np.asarray(history), converged
 
 
-def investigate_optimisation():
+def investigate_optimisation(theta_initial):
     # This function will be for investigating the theta value that minimises the estimated energy
 
-    theta_opt, history, converged= optimise_theta(theta_initial= 0.8)
+    theta_opt, history, converged= optimise_theta(theta_initial)
     print("Final theta: ", theta_opt)
     print("Stopping criterion satisfied: ", converged)
 
@@ -243,7 +245,7 @@ def investigate_optimisation():
     ax_energy.legend()
 
     fig.tight_layout()
-    # plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/Energy_minimisation.png")
+    plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/Energy_minimisation.png")
     plt.show()
 
 
@@ -255,12 +257,32 @@ def evaluate_optimised_state(theta_opt):
 
     samples= sample_positions(theta_opt, rng, n_samples= 50000, n_burn= 100, proposal_width= 1.0)
 
-    energy,_ = estimate_energy_and_gradient(samples, theta_opt)
+    local_energies= []
+
+    for position in samples:
+        loc_energy= np.array([local_energy(wavefunction, position, theta_opt, 0.001)])
+        local_energies.append(loc_energy)
+
+    local_energies = np.asarray(local_energies)
+
+    energy = np.mean(local_energies)
 
     print("\n Independent Evaluation: ")
-    print("Fixed theta: ", theta_opt)
+    print("Optimised theta: ", theta_opt)
     print("Estimated energy: ", energy)
-    print("Absolute Error: ", abs(energy - (-0.5)))
+    print("Absolute difference from -0.5: ", abs(energy - (-0.5)))
+
+
+    for block_size in [500, 1000, 2000]:
+        n_blocks = len(local_energies) // block_size
+
+        blocks= local_energies[:n_blocks * block_size].reshape(n_blocks, block_size)
+        block_means= np.mean(blocks, axis= 1)
+
+        standard_error= (np.std(block_means, ddof= 1) / np.sqrt(n_blocks))
+
+        print(f"Block size= {block_size}, blocks= {n_blocks}")
+        print(f"Estimate SE= {standard_error:.3e}")
 
 
     fig, ax = plt.subplots()
@@ -273,8 +295,9 @@ def evaluate_optimised_state(theta_opt):
     ax.set_xlabel("x")
     ax.set_ylabel("y")
     ax.set_aspect("equal")
-    ax.set_title(f"Hydrogen electron density: theta= {theta_opt: .6f}")
+    ax.set_title(f"Hydrogen electron density: Optimised theta= {theta_opt: .6f}")
     fig.tight_layout()
+    plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/Electron_Density_Histogram.png")
 
     plt.show()
 
@@ -283,8 +306,8 @@ def evaluate_optimised_state(theta_opt):
 def main():
     #investigate_laplacian()
     #investigate_local_energy()
-    #investigate_equilibration()
-    #investigate_sampling()
+    #investigate_equilibration(theta= 2)
+    #investigate_sampling(100)
 
     # rng= np.random.default_rng(42)
     # for theta in [0.8, 1.0, 1.2]:
@@ -303,11 +326,12 @@ def main():
     # print("Stopping criterion satisfied: ", converged)
 
 
-    # Note: The saved graph corresponds to a starting value of 0.8, a learning rate of 0.1, a gradient tolerance of 0.0001, 
-    #                    Seed= 42, proposal width= 1.0, burn= 100 , (retained) sample count= 10000
-    #investigate_optimisation()
+    # Note: The saved graph corresponds to a starting value of 0.8, a learning rate of 0.1, a gradient tolerance of 0.00001, 
+    #                    Seed= 42, proposal width= 1.0, burn= 100 , (retained) sample count= 10000, max iterations= 1000
+    
+    investigate_optimisation(theta_initial= 0.8)
 
-    theta_opt = 0.9999256766612461
+    theta_opt= optimise_theta(theta_initial= 0.8)[0]
     evaluate_optimised_state(theta_opt)
     
 
