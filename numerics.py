@@ -77,6 +77,23 @@ def laplacian_molecule(function, electron_positions, h, theta, separation):
 
 
 
+def metropolis_step_molecule(wavefunction, electron_positions, proposal_width, rng, theta, separation):
+
+    displacement= rng.uniform(-proposal_width, proposal_width, size= electron_positions.shape)
+
+    proposed_positions= electron_positions + displacement
+
+    ratio= ((abs(wavefunction(proposed_positions, theta, separation))**2) 
+             / (abs(wavefunction(electron_positions, theta, separation))**2))
+
+    if rng.random() < ratio:
+        return proposed_positions, True
+
+    return electron_positions, False
+
+
+
+
 
 
 

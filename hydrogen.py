@@ -223,7 +223,7 @@ def investigate_optimisation(theta_initial):
 
     theta_opt, history, converged= optimise_theta(theta_initial)
     print("Final theta: ", theta_opt)
-    print("Stopping criterion satisfied: ", converged)
+    print("Stopping condition satisfied: ", converged)
 
 
     iterations= history[:,0]
@@ -329,7 +329,7 @@ def main():
     # Note: The saved graph corresponds to a starting value of 0.8, a learning rate of 0.1, a gradient tolerance of 0.00001, 
     #                    Seed= 42, proposal width= 1.0, burn= 100 , (retained) sample count= 10000, max iterations= 1000
     
-    investigate_optimisation(theta_initial= 0.8)
+    #investigate_optimisation(theta_initial= 0.8)
 
     theta_opt= optimise_theta(theta_initial= 0.8)[0]
     evaluate_optimised_state(theta_opt)
