@@ -297,7 +297,7 @@ def evaluate_optimised_state(theta_opt):
     ax.set_aspect("equal")
     ax.set_title(f"Hydrogen electron density: Optimised theta= {theta_opt: .6f}")
     fig.tight_layout()
-    plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/Electron_Density_Histogram.png")
+    #plt.savefig(f"Variational-Quantum-Monte-Carlo-Project/figures/Electron_Density_Histogram.png")
 
     plt.show()
 

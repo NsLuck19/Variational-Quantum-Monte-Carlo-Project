@@ -2,6 +2,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 from numerics import laplacian_molecule
 from numerics import metropolis_step_molecule
+from pathlib import Path
+from scipy.optimize import curve_fit
+
+
+
+OUTPUT_DIR= Path(__file__).resolve().parent / "molecule results"
+OUTPUT_DIR.mkdir(exist_ok= True)
 
 def nuclear_positions(separation):   # Keeps the positions of our nuclei on the x axis
     q1= np.array([-separation / 2, 0.0, 0.0])
@@ -100,9 +107,10 @@ def log_wavefunction_derivatives(electron_positions, theta, separation):
         return np.array([derivative1, derivative2, derivative3]) 
 
 
-def estimate_energy_and_gradient(samples, theta, separation, h= 0.001):
+def estimate_energy_and_gradient(samples, theta, separation, h= 0.001, return_local_energies= False):
     local_energies= np.array([local_energy(positions, theta, separation, h)
     for positions in samples])
+
 
     log_derivatives= np.array([log_wavefunction_derivatives(positions, theta, separation) 
                                for positions in samples])
@@ -114,7 +122,9 @@ def estimate_energy_and_gradient(samples, theta, separation, h= 0.001):
     for i in range(3):
         gradient[i]= 2* np.mean((local_energies - energy) * log_derivatives[:,i])
 
-
+    if return_local_energies:
+        return energy, gradient, local_energies
+    
     return energy, gradient
 
 def optimise_theta(theta_initial, separation, learning_rate= 0.1, gradient_tolerance= 0.01, max_iterations= 100, seed= 42):
@@ -159,6 +169,99 @@ def optimise_theta(theta_initial, separation, learning_rate= 0.1, gradient_toler
     
     return theta, np.asarray(history), converged
 
+
+def morse_potential(separation, parameters, energy_single):
+    d, a, r0= parameters
+
+    return d * (1 - np.exp(-a * (separation - r0)))**2 - d + 2 * energy_single
+
+
+def fit_morse(separations, energies, errors, energy_single):
+    initial_parameters= np.array([0.15, 1.0, 1.4])   # A guess based on the information we have on the project sheet
+    log_parameters= np.log(initial_parameters)
+
+    delta= 1e-5
+    tolerance= 1e-5
+    max_iterations= 1000
+    learning_rate= 1.0
+    converged= False
+
+    def chi_squared(log_values):
+        parameters= np.exp(log_values)
+
+        with np.errstate(over= "ignore", invalid= "ignore"):
+            predicted= morse_potential(separations, parameters, energy_single)
+
+        return np.sum(((predicted - energies) / errors) **2)
+    
+
+    def objective(log_values):
+        return chi_squared(log_values) / len(separations)
+
+    for iteration in range(max_iterations):
+        gradient= np.zeros(3)
+
+        for i in range(3):
+            shift= np.zeros(3)
+            shift[i]= delta
+
+            gradient[i]= (objective(log_parameters + shift) - objective(log_parameters - shift)) / (2 * delta)
+
+
+        if np.linalg.norm(gradient) < tolerance:
+            converged= True
+            break
+            
+        current_objective= objective(log_parameters)
+        learning_rate= 0.1
+
+
+        for attempt in range(60):
+            trial= log_parameters - learning_rate * gradient
+            trial_objective= objective(trial)
+
+            required_value= (current_objective - 1e-4 * learning_rate * np.dot(gradient, gradient))
+
+
+
+            if (np.isfinite(trial_objective) and trial_objective <= required_value):
+                log_parameters= trial
+                break
+
+            learning_rate*=0.5
+
+
+        else:
+            raise RuntimeError("Could not find suitable fitting step.")
+
+    parameters= np.exp(log_parameters)
+    reduced_chi_squared= chi_squared(log_parameters) / (len(separations) - 3)  # Remember that 3 is due to there being 3 fitted parameters
+
+    return parameters, reduced_chi_squared, converged, iteration + 1
+
+
+def estimate_morse_uncertainties(separations, errors, parameters, energy_single):
+    delta= 1e-5
+    derivatives= np.zeros((len(separations), 3))
+
+    for i in range(3):
+        shift= np.zeros(3)
+        shift[i]= delta
+
+        derivative= (morse_potential(separations, parameters + shift, energy_single) 
+                     - morse_potential(separations, parameters - shift,energy_single)) / (2 * delta)
+
+        derivatives[:,i]= derivative/ errors
+
+
+    covariance= np.linalg.inv(derivatives.T @ derivatives)
+
+    uncertainties= np.zeros(3)
+
+    for i in range(3):
+        uncertainties[i]= np.sqrt(covariance[i, i])
+
+    return uncertainties, covariance
 
 def investigate_potential():
     print("\nTesting whether or not my potential function is correct: ")
@@ -239,7 +342,6 @@ def investigate_local_energy():
     print("\nLocal Energy: ", energy)
     print("Expected: ", expected)
     print("Absolute Difference: ", abs(energy - expected))
-
 
 
 def investigate_sampling():
@@ -326,24 +428,153 @@ def investigate_energy_and_gradient():
     print(f"Estimated gradient: {gradient}")
 
 
-
 def investigate_optimisation():
     theta_initial= np.array([1.0, 0.5, 0.5])
     
-
     separation= 1.4
 
     theta_opt, history, converged= optimise_theta(theta_initial, separation, max_iterations= 500)
     
-
-
     print(f"\nFinal parameters: {theta_opt}")
     print(f"Stopping condition satisfied: {converged}")
 
 
+def evaluate_optimised_state(theta_opt, separation):
+    rng= np.random.default_rng(130106)
+
+    samples, acceptance= sample_positions(theta_opt, separation, rng, n_samples= 50000, n_burn= 100, proposal_width=1.0)
+
+    energy, gradient, local_energies= estimate_energy_and_gradient(samples, theta_opt, separation, return_local_energies= True)
+
+    print(f"\nIndependent Evaluation: ")
+    print(f"Fixed parameter: {theta_opt}, Separation= {separation}")
+    print(f"Acceptance fraction: {acceptance}")
+    print(f"Estimated energy: {energy}")
+    print(f"Estimated gradient: {gradient}")
+    print(f"Gradient norm: {np.linalg.norm(gradient)}")
 
 
+    block_errors= {}
+
+    for block_size in [500, 1000, 2000]:
+        n_blocks= len(local_energies) // block_size
+
+        blocks= local_energies[:n_blocks * block_size].reshape(n_blocks, block_size)
+
+        block_means= np.mean(blocks, axis= 1)
+
+        standard_error=  np.std(block_means, ddof= 1) / np.sqrt(n_blocks)
+        block_errors[block_size] = standard_error
+
+        print(f"Block size= {block_size}, blocks= {n_blocks}, energy SE= {standard_error}") 
+
+
+    return energy, gradient, samples, block_errors
+
+def plot_optimised_density(samples, separation, show= True):
+
+    combined_positions= samples.reshape(-1, 3)
+
+    fig, ax= plt.subplots()
+
+    histogram= ax.hist2d( combined_positions[:, 0], combined_positions[:, 1], bins= 60, density= True, cmap= "viridis")
+
+    q1, q2= nuclear_positions(separation)
+    ax.scatter([q1[0], q2[0]], [q1[1], q2[1]], marker= "x", color= "white", s= 60, label= "Nuclei")
+
+    fig.colorbar(histogram[3], ax= ax, label= "Projected electron probability density")
+
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+
+    ax.set_aspect("equal")
+    ax.set_title(f"Optimised trial-state density: R= {separation}")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(OUTPUT_DIR / f"optimised_density_R{separation}.png", dpi= 200)
+
+
+    if show:
+        plt.show()
+
+    plt.close(fig)
         
+def ground_state_to_separation_investigation():
+    theta_initial= [1.18043736, 0.30679874, 0.54498031] # Based on optimised theta for r= 1.4
+    separations= [1.0, 1.2, 1.4, 1.6, 2.0, 2.5, 3.0, 4.0]
+
+    results= []
+
+    for separation in separations:
+        print(f"\nNuclear separation= {separation}")
+
+        theta_opt, history, converged= optimise_theta(theta_initial, separation, max_iterations= 1000)
+
+        energy, gradient, samples, block_errors= evaluate_optimised_state(theta_opt, separation)
+
+        results.append([separation, *theta_opt, energy, block_errors[500], block_errors[1000], block_errors[2000],
+                       np.linalg.norm(gradient), int(converged), len(history)])
+
+        np.savetxt(
+            OUTPUT_DIR / "energy_curve.csv",
+            np.asarray(results),
+            delimiter=",",
+            header=(
+                "separation,theta1,theta2,theta3,energy,"
+                "SE500,SE1000,SE2000,gradient_norm,"
+                "converged,iterations"
+            ),
+            comments=""
+        )
+
+        if not converged:
+            print("Iteration limit reached; this point needs checking.")
+
+        plot_optimised_density(samples, separation, show=False)
+
+    return np.asarray(results)
+
+
+def investigate_morse_fit():
+    data= np.genfromtxt(OUTPUT_DIR / "energy_curve.csv", delimiter= ",", names= True)
+
+    separations= data["separation"]
+    energies= data["energy"]
+    errors= data["SE1000"]
+
+    energy_single= -0.5000000000435406
+
+    parameters, reduced_chi_squared,converged, iterations= fit_morse(separations, energies, errors, energy_single)
+
+    parameter_errors, covariance= estimate_morse_uncertainties(separations, errors, parameters, energy_single)
+
+    d, a, r0= parameters
+
+
+    print(f"Bond dissociation energy: {d} +- {parameter_errors[0]}")
+    print(f"Fitting constant a: {a} +- {parameter_errors[1]}")
+    print(f"Bond length r0: {r0} +- {parameter_errors[2]}")
+    print(f"Reduced chi-squared: {reduced_chi_squared}")
+    print(f"Converged: {converged}, Fitting iterations: {iterations}")
+
+
+    r_plot= np.linspace(separations.min(), separations.max(), 500)
+
+    fig, ax= plt.subplots()
+
+    ax.errorbar(separations, energies, yerr= errors, fmt= "o", capsize= 3, label= "VMC estimates")
+    ax.plot(r_plot, morse_potential(r_plot, parameters, energy_single), label= "Morse fit")
+
+
+    ax.set_xlabel("Nuclear separation R")
+    ax.set_ylabel("Energy")
+    ax.legend()
+    fig.tight_layout()
+
+    fig.savefig(OUTPUT_DIR / "morse_fit.png", dpi= 200)
+    plt.show()
+
+    return parameters
 
 
 
@@ -359,8 +590,20 @@ def main():
     #investigate_log_derivatives()
     #investigate_energy_and_gradient()
 
-    investigate_optimisation()
+    #investigate_optimisation()
     # Results of optimisation: theta_opt= [1.18043736 0.30679874 0.54498031]
+
+    #theta_opt = np.array([1.18043736, 0.30679874, 0.54498031])
+
+    #energy, gradient, samples = evaluate_optimised_state(theta_opt, separation= 1.4)
+
+    #plot_optimised_density(samples, separation= 1.4)
+
+    #ground_state_to_separation_investigation()
+
+    investigate_morse_fit()
+
+   
     
     
 
